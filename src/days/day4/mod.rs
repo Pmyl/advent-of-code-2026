@@ -19,7 +19,7 @@ fn min_instructions(bar_code: &str) -> usize {
         instructions.resize(instructions_len, 0);
         instructions[..instructions_len].copy_from_slice(&bar_code[..instructions_len]);
 
-        for bar_code_index in 0..bar_code_len {
+        for bar_code_index in (instructions_len - 1)..bar_code_len {
             let instruction_index = bar_code_index % instructions_len;
             let mut instruction = instructions[instruction_index];
             let color = bar_code[bar_code_index];
