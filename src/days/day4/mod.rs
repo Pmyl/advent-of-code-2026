@@ -21,23 +21,21 @@ fn min_instructions(bar_code: &str) -> usize {
 
         for bar_code_index in (instructions_len - 1)..bar_code_len {
             let instruction_index = bar_code_index % instructions_len;
-            let mut instruction = instructions[instruction_index];
+            let instruction = instructions[instruction_index];
             let color = bar_code[bar_code_index];
 
-            if instruction == b'?' && instruction != color {
-                instructions[instruction_index] = color;
-                instruction = instructions[instruction_index];
-            }
-
-            if color == b'?' || instruction == color {
-                if bar_code_index == bar_code_len - 1 {
-                    return instructions_len;
-                } else {
-                    continue;
+            match (instruction, color) {
+                (b'?', _) => {
+                    instructions[instruction_index] = color;
                 }
+                (_, b'?') => {}
+                (i, c) if i == c => {}
+                _ => break,
             }
 
-            break;
+            if bar_code_index == bar_code_len - 1 {
+                return instructions_len;
+            }
         }
     }
 }
