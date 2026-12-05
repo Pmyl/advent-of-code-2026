@@ -120,6 +120,7 @@ fn to_octal(n: usize) -> usize {
 }
 
 fn change(n: usize, a: u8, b: u8) -> usize {
+    // horrible, but pt1 and pt2 are still fast so it's fine
     n.to_string()
         .replace(&format!("{}", a), &format!("{}", b))
         .parse::<usize>()
