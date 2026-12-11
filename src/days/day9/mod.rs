@@ -16,14 +16,24 @@ pub fn solution_part2(input: &str) -> usize {
     calculate_time(&circuit)
 }
 
-fn deduce_traces(circuit: &mut Circuit) {
+fn deduce_traces(circuit: &mut Circuit) -> Option<HashSet<(usize, usize)>> {
+    let mut deducted_traces = HashSet::<(usize, usize)>::new();
+
     let max_y = circuit.height - 1;
     let max_x = circuit.width - 1;
 
-    circuit.set_if_empty(0, 0, b'F');
-    circuit.set_if_empty(max_x, 0, b'7');
-    circuit.set_if_empty(max_x, max_y, b'J');
-    circuit.set_if_empty(0, max_y, b'L');
+    if circuit.set_if_empty(0, 0, b'F') {
+        deducted_traces.insert((0, 0));
+    }
+    if circuit.set_if_empty(max_x, 0, b'7') {
+        deducted_traces.insert((max_x, 0));
+    }
+    if circuit.set_if_empty(max_x, max_y, b'J') {
+        deducted_traces.insert((max_x, max_y));
+    }
+    if circuit.set_if_empty(0, max_y, b'L') {
+        deducted_traces.insert((0, max_y));
+    }
 
     loop {
         circuit.modified = false;
@@ -54,18 +64,31 @@ fn deduce_traces(circuit: &mut Circuit) {
                 let can_connect_right =
                     have_to_connect_right || x != max_x && [b'.'].contains(&circuit.get(x + 1, y));
 
+                let mut deducted = true;
+                // TODO: probably the top half of this "have_to" match can be removed
+                //       to try after finding a working solution
                 match (
                     have_to_connect_up,
                     have_to_connect_right,
                     have_to_connect_down,
                     have_to_connect_left,
                 ) {
-                    (true, true, _, _) => circuit.set(x, y, b'L'),
-                    (true, _, true, _) => circuit.set(x, y, b'|'),
-                    (true, _, _, true) => circuit.set(x, y, b'J'),
-                    (_, true, true, _) => circuit.set(x, y, b'F'),
-                    (_, true, _, true) => circuit.set(x, y, b'-'),
-                    (_, _, true, true) => circuit.set(x, y, b'7'),
+                    (true, true, false, false) => circuit.set(x, y, b'L'),
+                    (true, false, true, false) => circuit.set(x, y, b'|'),
+                    (true, false, false, true) => circuit.set(x, y, b'J'),
+                    (false, true, true, false) => circuit.set(x, y, b'F'),
+                    (false, true, false, true) => circuit.set(x, y, b'-'),
+                    (false, false, true, true) => circuit.set(x, y, b'7'),
+                    (true, true, true, false)
+                    | (true, true, false, true)
+                    | (true, false, true, true)
+                    | (false, true, true, true)
+                    | (true, true, true, true) => {
+                        for (to_blank_x, to_blank_y) in deducted_traces {
+                            circuit.set(to_blank_x, to_blank_y, b'.');
+                        }
+                        return None;
+                    }
                     _ => {
                         match (
                             can_connect_up,
@@ -79,9 +102,13 @@ fn deduce_traces(circuit: &mut Circuit) {
                             (false, true, true, false) => circuit.set(x, y, b'F'),
                             (false, true, false, true) => circuit.set(x, y, b'-'),
                             (false, false, true, true) => circuit.set(x, y, b'7'),
-                            _ => {}
+                            _ => deducted = false,
                         }
                     }
+                }
+
+                if deducted {
+                    deducted_traces.insert((x, y));
                 }
             }
         }
@@ -90,6 +117,8 @@ fn deduce_traces(circuit: &mut Circuit) {
             break;
         }
     }
+
+    Some(deducted_traces)
 }
 
 fn complete_traces(circuit: &mut Circuit) {
@@ -121,20 +150,58 @@ fn complete_traces(circuit: &mut Circuit) {
 
 fn solve_all(
     (start_x, start_y): (usize, usize),
-    (prev_x, prev_y): (usize, usize),
-    (x, y): (usize, usize),
+    (mut prev_x, mut prev_y): (usize, usize),
+    (mut x, mut y): (usize, usize),
     circuit: &mut Circuit,
 ) -> bool {
     let max_y = circuit.height - 1;
     let max_x = circuit.width - 1;
 
-    let mut cloned = circuit.clone();
-    deduce_traces(&mut cloned); // count of the fact that deduce traces is fast
-    if !cloned.has_empty() {
-        // pick random, follow path, is it all?
-        // if it's all then it's done, we copy cloned into circuit and return true
-        // otherwise it's broken and we return false
-        todo!()
+    // println!("Checking ({x}, {y})");
+
+    // Move through existing traces without changing anything
+    while circuit.get(x, y) != b'.' {
+        let (new_x, new_y) = {
+            let step = (x as isize - prev_x as isize, y as isize - prev_y as isize);
+            match (circuit.get(x, y), step) {
+                (b'7', (1, 0)) => (x, y + 1),
+                (b'7', (0, -1)) => (x - 1, y),
+                (b'F', (-1, 0)) => (x, y + 1),
+                (b'F', (0, -1)) => (x + 1, y),
+                (b'J', (1, 0)) => (x, y - 1),
+                (b'J', (0, 1)) => (x - 1, y),
+                (b'L', (-1, 0)) => (x, y - 1),
+                (b'L', (0, 1)) => (x + 1, y),
+                (b'|', (0, -1)) => (x, y - 1),
+                (b'|', (0, 1)) => (x, y + 1),
+                (b'-', (-1, 0)) => (x - 1, y),
+                (b'-', (1, 0)) => (x + 1, y),
+                _ => {
+                    println!("STEP X {} STEP Y {}", step.0, step.1);
+                    println!("X {} Y {}", x, y);
+                    println!("PREV_X {} PREV_Y {}", prev_x, prev_y);
+                    println!("TRACE {}", char::from(circuit.get(x, y)));
+                    print_circuit(circuit);
+                    unreachable!()
+                }
+            }
+        };
+        (prev_x, prev_y) = (x, y);
+        (x, y) = (new_x, new_y);
+
+        // println!("Checking ({x}, {y})");
+
+        if start_x == x && start_y == y {
+            for y in 0..circuit.height {
+                for x in 0..circuit.width {
+                    if circuit.get(x, y) == b'.' {
+                        return false;
+                    }
+                }
+            }
+            // println!("DONE");
+            return true;
+        }
     }
 
     // println!("CIRCUIT");
@@ -142,94 +209,70 @@ fn solve_all(
     // println!("X {} Y {}", x, y);
     // println!("PREV_X {} PREV_Y {}", prev_x, prev_y);
 
-    if circuit.get(x, y) == b'.' {
-        let have_to_connect_up = y != 0 && [b'|', b'F', b'7'].contains(&circuit.get(x, y - 1));
-        let can_connect_up =
-            have_to_connect_up || y != 0 && [b'.'].contains(&circuit.get(x, y - 1));
+    let have_to_connect_up = y != 0 && [b'|', b'F', b'7'].contains(&circuit.get(x, y - 1));
+    let can_connect_up = have_to_connect_up || y != 0 && [b'.'].contains(&circuit.get(x, y - 1));
 
-        let have_to_connect_down =
-            y != max_y && [b'|', b'J', b'L'].contains(&circuit.get(x, y + 1));
-        let can_connect_down =
-            have_to_connect_down || y != max_y && [b'.'].contains(&circuit.get(x, y + 1));
+    let have_to_connect_down = y != max_y && [b'|', b'J', b'L'].contains(&circuit.get(x, y + 1));
+    let can_connect_down =
+        have_to_connect_down || y != max_y && [b'.'].contains(&circuit.get(x, y + 1));
 
-        let have_to_connect_left = x != 0 && [b'-', b'L', b'F'].contains(&circuit.get(x - 1, y));
-        let can_connect_left =
-            have_to_connect_left || x != 0 && [b'.'].contains(&circuit.get(x - 1, y));
+    let have_to_connect_left = x != 0 && [b'-', b'L', b'F'].contains(&circuit.get(x - 1, y));
+    let can_connect_left =
+        have_to_connect_left || x != 0 && [b'.'].contains(&circuit.get(x - 1, y));
 
-        let have_to_connect_right =
-            x != max_x && [b'-', b'7', b'J'].contains(&circuit.get(x + 1, y));
-        let can_connect_right =
-            have_to_connect_right || x != max_x && [b'.'].contains(&circuit.get(x + 1, y));
+    let have_to_connect_right = x != max_x && [b'-', b'7', b'J'].contains(&circuit.get(x + 1, y));
+    let can_connect_right =
+        have_to_connect_right || x != max_x && [b'.'].contains(&circuit.get(x + 1, y));
 
-        let mut possibilities = vec![];
+    let mut possibilities = vec![];
 
-        if can_connect_up && can_connect_right && !have_to_connect_down && !have_to_connect_left {
-            possibilities.push(b'L');
-        }
+    if can_connect_up && can_connect_right && !have_to_connect_down && !have_to_connect_left {
+        possibilities.push(b'L');
+    }
 
-        if can_connect_up && can_connect_down && !have_to_connect_right && !have_to_connect_left {
-            possibilities.push(b'|');
-        }
+    if can_connect_up && can_connect_down && !have_to_connect_right && !have_to_connect_left {
+        possibilities.push(b'|');
+    }
 
-        if can_connect_up && can_connect_left && !have_to_connect_right && !have_to_connect_down {
-            possibilities.push(b'J');
-        }
+    if can_connect_up && can_connect_left && !have_to_connect_right && !have_to_connect_down {
+        possibilities.push(b'J');
+    }
 
-        if can_connect_right && can_connect_down && !have_to_connect_up && !have_to_connect_left {
-            possibilities.push(b'F');
-        }
+    if can_connect_right && can_connect_down && !have_to_connect_up && !have_to_connect_left {
+        possibilities.push(b'F');
+    }
 
-        if can_connect_right && can_connect_left && !have_to_connect_up && !have_to_connect_down {
-            possibilities.push(b'-');
-        }
+    if can_connect_right && can_connect_left && !have_to_connect_up && !have_to_connect_down {
+        possibilities.push(b'-');
+    }
 
-        if can_connect_down && can_connect_left && !have_to_connect_up && !have_to_connect_right {
-            possibilities.push(b'7');
-        }
+    if can_connect_down && can_connect_left && !have_to_connect_up && !have_to_connect_right {
+        possibilities.push(b'7');
+    }
 
-        // println!(
-        //     "POSSIBILITIES {:?}",
-        //     possibilities
-        //         .iter()
-        //         .map(|b| char::from(*b))
-        //         .collect::<Vec<_>>()
-        // );
+    // println!(
+    //     "POSSIBILITIES {:?}",
+    //     possibilities
+    //         .iter()
+    //         .map(|b| char::from(*b))
+    //         .collect::<Vec<_>>()
+    // );
 
-        if possibilities.is_empty() {
-            return false;
-        }
+    if possibilities.is_empty() {
+        return false;
+    }
 
-        // println!();
+    // println!();
 
-        for possibility in possibilities {
-            circuit.set(x, y, possibility);
+    for possibility in possibilities {
+        circuit.set(x, y, possibility);
 
-            let (new_x, new_y) = {
-                let step = (x as isize - prev_x as isize, y as isize - prev_y as isize);
-                match (circuit.get(x, y), step) {
-                    (b'7', (1, 0)) => (x, y + 1),
-                    (b'7', (0, -1)) => (x - 1, y),
-                    (b'F', (-1, 0)) => (x, y + 1),
-                    (b'F', (0, -1)) => (x + 1, y),
-                    (b'J', (1, 0)) => (x, y - 1),
-                    (b'J', (0, 1)) => (x - 1, y),
-                    (b'L', (-1, 0)) => (x, y - 1),
-                    (b'L', (0, 1)) => (x + 1, y),
-                    (b'|', (0, -1)) => (x, y - 1),
-                    (b'|', (0, 1)) => (x, y + 1),
-                    (b'-', (-1, 0)) => (x - 1, y),
-                    (b'-', (1, 0)) => (x + 1, y),
-                    _ => unreachable!(),
-                }
-            };
+        // Running the deduce_traces here because maybe it's faster?
+        // Spoiler: nope
+        let Some(deducted_traces) = deduce_traces(circuit) else {
+            continue;
+        };
 
-            if solve_all((start_x, start_y), (x, y), (new_x, new_y), circuit) {
-                return true;
-            }
-        }
-
-        circuit.set(x, y, b'.');
-    } else {
         let (new_x, new_y) = {
             let step = (x as isize - prev_x as isize, y as isize - prev_y as isize);
             match (circuit.get(x, y), step) {
@@ -248,10 +291,17 @@ fn solve_all(
                 _ => unreachable!(),
             }
         };
+
         if solve_all((start_x, start_y), (x, y), (new_x, new_y), circuit) {
             return true;
         }
-    };
+
+        for (to_blank_x, to_blank_y) in deducted_traces {
+            circuit.set(to_blank_x, to_blank_y, b'.');
+        }
+    }
+
+    circuit.set(x, y, b'.');
 
     // println!("RETURN FALSE");
     false
@@ -639,10 +689,13 @@ impl Circuit {
         }
     }
 
-    fn set_if_empty(&mut self, x: usize, y: usize, v: u8) {
+    fn set_if_empty(&mut self, x: usize, y: usize, v: u8) -> bool {
         if self.matrix[y][x] == b'.' {
             self.matrix[y][x] = v;
             self.modified = true;
+            true
+        } else {
+            false
         }
     }
 
